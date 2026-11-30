@@ -15,6 +15,7 @@ interface AuthContextValue {
   user: UserSession | null;
   loading: boolean;
   isCloudMode: boolean;
+  isPasswordRecovery: boolean;
   signIn: (email: string, password: string) => Promise<{ error?: string }>;
   signUp: (params: {
     email: string;
@@ -22,6 +23,8 @@ interface AuthContextValue {
     name: string;
     promo: UserSession["promo"];
   }) => Promise<{ error?: string; notice?: string }>;
+  resetPassword: (email: string) => Promise<{ error?: string; notice?: string }>;
+  updatePassword: (newPassword: string) => Promise<{ error?: string }>;
   signOut: () => Promise<void>;
   updateProfile: (
     updates: Partial<Omit<UserSession, "id" | "email" | "provider">>
@@ -50,6 +53,7 @@ const DEFAULT_FALLBACK_USER: UserSession = {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserSession | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
   const isCloudMode = isSupabaseConfigured();
 
   const loadSupabaseProfile = useCallback(
@@ -160,6 +164,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const {
           data: { subscription },
         } = supabase.auth.onAuthStateChange(async (event, newSession) => {
+          if (event === "PASSWORD_RECOVERY" && active) {
+            setIsPasswordRecovery(true);
+          }
           if (newSession?.user) {
             await loadSupabaseProfile(
               newSession.user.id,
@@ -440,14 +447,76 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [user]
   );
 
+  const resetPassword = useCallback(async (email: string) => {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail.includes("@") || !cleanEmail.includes(".")) {
+      return {
+        error: "Veuillez saisir une adresse email valide (ex: prenom.nom@gmail.com).",
+      };
+    }
+
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      return {
+        notice:
+          "Mode démo local : utilisez « Accès démo rapide » ou créez un nouveau compte.",
+      };
+    }
+
+    const redirectTo =
+      typeof window !== "undefined"
+        ? `${window.location.origin}/login?mode=reset`
+        : undefined;
+
+    const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+      redirectTo,
+    });
+
+    if (error) {
+      const msg = error.message.toLowerCase();
+      if (msg.includes("rate limit")) {
+        return {
+          error:
+            "Trop de demandes d'email en peu de temps. Réessayez dans quelques minutes.",
+        };
+      }
+      return { error: error.message };
+    }
+
+    return {
+      notice: `Un lien de réinitialisation a été envoyé à ${cleanEmail}. Vérifiez votre boîte mail (et vos spams).`,
+    };
+  }, []);
+
+  const updatePassword = useCallback(async (newPassword: string) => {
+    if (newPassword.length < 6) {
+      return {
+        error: "Le nouveau mot de passe doit contenir au moins 6 caractères.",
+      };
+    }
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      return { error: "Disponible uniquement avec Supabase Auth." };
+    }
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) {
+      return { error: error.message };
+    }
+    setIsPasswordRecovery(false);
+    return {};
+  }, []);
+
   return (
     <AuthContext.Provider
       value={{
         user,
         loading,
         isCloudMode,
+        isPasswordRecovery,
         signIn,
         signUp,
+        resetPassword,
+        updatePassword,
         signOut,
         updateProfile,
       }}

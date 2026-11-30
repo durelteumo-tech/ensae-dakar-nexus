@@ -4,9 +4,13 @@ import { useEffect, useState } from "react";
 import {
   AlertCircle,
   BrainCircuit,
+  Check,
   CheckCircle2,
+  Copy,
+  FileText,
   FileUp,
   KeyRound,
+  Layers,
   Play,
   RefreshCw,
   XCircle,
@@ -35,7 +39,19 @@ export function QcmGenerator() {
   const [difficulty, setDifficulty] = useState<string>("Mixte");
   const [count, setCount] = useState<number>(5);
 
-  const [activeTool, setActiveTool] = useState<"qcm" | "reader" | "plan">("qcm");
+  const [activeTool, setActiveTool] = useState<
+    "qcm" | "flashcards" | "summary" | "reader" | "plan"
+  >("qcm");
+  const [flashcards, setFlashcards] = useState<
+    Array<{ id: string; front: string; back: string }>
+  >([]);
+  const [flippedCards, setFlippedCards] = useState<Record<string, boolean>>({});
+  const [flashcardsLoading, setFlashcardsLoading] = useState(false);
+
+  const [summaryText, setSummaryText] = useState("");
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [copiedSummary, setCopiedSummary] = useState(false);
+
   const [readerQuestion, setReaderQuestion] = useState("");
   const [readerAnswer, setReaderAnswer] = useState("");
   const [readerLoading, setReaderLoading] = useState(false);
@@ -159,6 +175,49 @@ export function QcmGenerator() {
     0
   );
 
+  async function handleGenerateFlashcards() {
+    setFlashcardsLoading(true);
+    setFlippedCards({});
+    try {
+      const res = await fetch("/api/ai-tools", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "flashcards",
+          documentName,
+          context: documentText,
+          apiKey: apiKey.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      setFlashcards(Array.isArray(data.flashcards) ? data.flashcards : []);
+    } finally {
+      setFlashcardsLoading(false);
+    }
+  }
+
+  async function handleGenerateSummary() {
+    setSummaryLoading(true);
+    setSummaryText("");
+    setCopiedSummary(false);
+    try {
+      const res = await fetch("/api/ai-tools", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "summary",
+          documentName,
+          context: documentText,
+          apiKey: apiKey.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      setSummaryText(data.text || data.error || "Aucun résumé généré.");
+    } finally {
+      setSummaryLoading(false);
+    }
+  }
+
   async function handleSmartReader() {
     setReaderLoading(true);
     setReaderAnswer("");
@@ -205,44 +264,33 @@ export function QcmGenerator() {
     <div className="space-y-6">
       <PageHeader
         title="Studio IA"
-        subtitle="Smart Reader, QCM dynamique et assistant chef de projet propulsés par Gemini."
+        subtitle="QCM dynamique, Flashcards, Résumé, Smart Reader et assistant chef de projet."
         icon={BrainCircuit}
         image={IMG.ai}
         action={
-          <div className="grid grid-cols-3 rounded-full bg-white/15 p-1 backdrop-blur-sm">
-            <button
-              type="button"
-              onClick={() => setActiveTool("qcm")}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-                activeTool === "qcm"
-                  ? "bg-panel text-ink shadow-sm"
-                  : "text-white/85 hover:text-white"
-              }`}
-            >
-              QCM
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTool("reader")}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-                activeTool === "reader"
-                  ? "bg-panel text-ink shadow-sm"
-                  : "text-white/85 hover:text-white"
-              }`}
-            >
-              Smart Reader
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTool("plan")}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-                activeTool === "plan"
-                  ? "bg-panel text-ink shadow-sm"
-                  : "text-white/85 hover:text-white"
-              }`}
-            >
-              Chef de Projet
-            </button>
+          <div className="flex flex-wrap items-center gap-1 rounded-2xl bg-white/15 p-1 backdrop-blur-sm">
+            {(
+              [
+                { id: "qcm", label: "QCM" },
+                { id: "flashcards", label: "Flashcards" },
+                { id: "summary", label: "Résumé" },
+                { id: "reader", label: "Smart Reader" },
+                { id: "plan", label: "Chef de Projet" },
+              ] as const
+            ).map((tool) => (
+              <button
+                key={tool.id}
+                type="button"
+                onClick={() => setActiveTool(tool.id)}
+                className={`rounded-full px-3 py-1.5 text-xs font-bold transition ${
+                  activeTool === tool.id
+                    ? "bg-panel text-ink shadow-sm"
+                    : "text-white/85 hover:text-white"
+                }`}
+              >
+                {tool.label}
+              </button>
+            ))}
           </div>
         }
       />
@@ -441,6 +489,156 @@ export function QcmGenerator() {
           {error ? (
             <div className="mb-4 rounded-xl border border-signal-rose/40 bg-signal-rose/10 p-4 text-xs font-medium text-signal-rose">
               {error}
+            </div>
+          ) : null}
+
+          {activeTool === "flashcards" ? (
+            <div className="space-y-5 rounded-[20px] border border-hairline bg-panel p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="flex items-center gap-2 font-display text-lg font-bold text-ink">
+                    <Layers className="h-5 w-5 text-telemetry" />
+                    <span>Flashcards de révision</span>
+                  </h2>
+                  <p className="mt-0.5 text-xs text-ink-muted">
+                    Document actif :{" "}
+                    <strong className="text-ink">{documentName}</strong> (
+                    {documentText
+                      ? `${documentText.length} caractères`
+                      : "thème sélectionné"}
+                    ).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={flashcardsLoading}
+                  onClick={handleGenerateFlashcards}
+                  className="minuto-btn inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-bold disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${flashcardsLoading ? "animate-spin" : ""}`}
+                  />
+                  <span>
+                    {flashcardsLoading
+                      ? "Création..."
+                      : "Générer les flashcards"}
+                  </span>
+                </button>
+              </div>
+
+              {flashcards.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-hairline bg-obsidian/60 p-8 text-center text-xs text-ink-muted">
+                  Importez un document ou cliquez sur{" "}
+                  <strong className="text-ink">Générer les flashcards</strong>{" "}
+                  pour créer vos cartes recto/verso.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  {flashcards.map((card, index) => {
+                    const isFlipped = Boolean(flippedCards[card.id]);
+                    return (
+                      <button
+                        key={card.id}
+                        type="button"
+                        onClick={() =>
+                          setFlippedCards((prev) => ({
+                            ...prev,
+                            [card.id]: !prev[card.id],
+                          }))
+                        }
+                        className={`flex min-h-[150px] flex-col justify-between rounded-2xl border p-4 text-left transition ${
+                          isFlipped
+                            ? "border-telemetry bg-telemetry/10"
+                            : "border-hairline bg-obsidian hover:border-telemetry/40"
+                        }`}
+                      >
+                        <div className="flex w-full items-center justify-between text-[11px] font-bold uppercase tracking-wide">
+                          <span className="text-telemetry">
+                            {isFlipped ? "Verso • Réponse" : `Recto • Carte ${index + 1}`}
+                          </span>
+                          <span className="text-ink-muted">
+                            Cliquer pour retourner
+                          </span>
+                        </div>
+                        <p className="my-2 text-sm leading-relaxed text-ink">
+                          {isFlipped ? card.back : card.front}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : null}
+
+          {activeTool === "summary" ? (
+            <div className="space-y-4 rounded-[20px] border border-hairline bg-panel p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="flex items-center gap-2 font-display text-lg font-bold text-ink">
+                    <FileText className="h-5 w-5 text-telemetry" />
+                    <span>Résumé structuré</span>
+                  </h2>
+                  <p className="mt-0.5 text-xs text-ink-muted">
+                    Document actif :{" "}
+                    <strong className="text-ink">{documentName}</strong> (
+                    {documentText
+                      ? `${documentText.length} caractères`
+                      : "aucun texte extrait"}
+                    ).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={summaryLoading}
+                  onClick={handleGenerateSummary}
+                  className="minuto-btn inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-bold disabled:opacity-50"
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  <span>
+                    {summaryLoading ? "Synthèse..." : "Générer le résumé"}
+                  </span>
+                </button>
+              </div>
+
+              {summaryText ? (
+                <div className="space-y-3">
+                  <div className="whitespace-pre-wrap rounded-xl border border-hairline bg-obsidian p-4 text-sm leading-relaxed text-ink">
+                    {summaryText}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(summaryText);
+                        setCopiedSummary(true);
+                        setTimeout(() => setCopiedSummary(false), 1800);
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-obsidian px-3.5 py-1.5 text-xs font-semibold text-ink hover:border-telemetry/40 hover:text-telemetry"
+                  >
+                    {copiedSummary ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-volt" />
+                        <span>Copié</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        <span>Copier le résumé</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-dashed border-hairline bg-obsidian/60 p-8 text-center text-xs text-ink-muted">
+                  Importez un cours PDF ou un script, puis cliquez sur{" "}
+                  <strong className="text-ink">Générer le résumé</strong> pour
+                  obtenir une fiche claire des points essentiels.
+                </div>
+              )}
             </div>
           ) : null}
 

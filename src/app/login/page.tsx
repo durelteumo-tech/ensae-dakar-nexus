@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -8,6 +8,8 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  KeyRound,
+  Mail,
   UserPlus,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
@@ -16,22 +18,70 @@ import type { EnsaePromo } from "@/types";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { signIn, signUp, isCloudMode } = useAuth();
+  const {
+    signIn,
+    signUp,
+    resetPassword,
+    updatePassword,
+    isCloudMode,
+    isPasswordRecovery,
+  } = useAuth();
 
-  const [mode, setMode] = useState<"signin" | "signup">("signup");
+  const [mode, setMode] = useState<"signin" | "signup" | "forgot" | "reset">(
+    "signup"
+  );
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [promo, setPromo] = useState<EnsaePromo>("ISE2");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+
+  useEffect(() => {
+    if (
+      isPasswordRecovery ||
+      (typeof window !== "undefined" &&
+        window.location.search.includes("mode=reset"))
+    ) {
+      setMode("reset");
+    }
+  }, [isPasswordRecovery]);
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
     setNotice(null);
     setIsLoading(true);
+
+    if (mode === "forgot") {
+      const res = await resetPassword(email);
+      setIsLoading(false);
+      if (res.error) {
+        setError(res.error);
+        return;
+      }
+      if (res.notice) setNotice(res.notice);
+      return;
+    }
+
+    if (mode === "reset") {
+      if (password !== confirmPassword) {
+        setIsLoading(false);
+        setError("Les deux mots de passe ne correspondent pas.");
+        return;
+      }
+      const res = await updatePassword(password);
+      setIsLoading(false);
+      if (res.error) {
+        setError(res.error);
+        return;
+      }
+      setNotice("Mot de passe mis à jour ! Redirection...");
+      window.location.assign("/");
+      return;
+    }
 
     if (mode === "signin") {
       const res = await signIn(email, password);
@@ -131,12 +181,22 @@ export default function LoginPage() {
         </div>
 
         <h1 className="mt-5 font-display text-2xl font-extrabold text-ink">
-          {mode === "signin" ? "Se connecter" : "Inscription Étudiant"}
+          {mode === "signin"
+            ? "Se connecter"
+            : mode === "forgot"
+              ? "Mot de passe oublié"
+              : mode === "reset"
+                ? "Nouveau mot de passe"
+                : "Inscription Étudiant"}
         </h1>
         <p className="mt-1 text-xs text-ink-muted">
           {mode === "signin"
             ? "Utilisez votre adresse email classique (ex: Gmail) pour accéder à votre espace."
-            : "Créez votre profil pour rejoindre les salons et le réseau étudiant."}
+            : mode === "forgot"
+              ? "Saisissez votre email pour recevoir un lien de réinitialisation."
+              : mode === "reset"
+                ? "Choisissez un nouveau mot de passe d'au moins 6 caractères."
+                : "Créez votre profil pour rejoindre les salons et le réseau étudiant."}
         </p>
 
         {error ? (
@@ -191,34 +251,70 @@ export default function LoginPage() {
             </div>
           ) : null}
 
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-ink-muted">
-              Adresse email
-            </label>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="exemple.etudiant@gmail.com"
-              className="w-full rounded-xl border border-hairline bg-obsidian px-3 py-2 text-sm text-ink outline-none focus:border-telemetry"
-            />
-          </div>
+          {mode !== "reset" ? (
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-ink-muted">
+                Adresse email
+              </label>
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="exemple.etudiant@gmail.com"
+                className="w-full rounded-xl border border-hairline bg-obsidian px-3 py-2 text-sm text-ink outline-none focus:border-telemetry"
+              />
+            </div>
+          ) : null}
 
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-ink-muted">
-              Mot de passe
-            </label>
-            <input
-              type="password"
-              required
-              minLength={4}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              className="w-full rounded-xl border border-hairline bg-obsidian px-3 py-2 text-sm text-ink outline-none focus:border-telemetry"
-            />
-          </div>
+          {mode !== "forgot" ? (
+            <div>
+              <div className="mb-1 flex items-center justify-between">
+                <label className="block text-xs font-semibold text-ink-muted">
+                  {mode === "reset" ? "Nouveau mot de passe" : "Mot de passe"}
+                </label>
+                {mode === "signin" ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode("forgot");
+                      setError(null);
+                      setNotice(null);
+                    }}
+                    className="text-[11px] font-semibold text-telemetry hover:underline"
+                  >
+                    Mot de passe oublié ?
+                  </button>
+                ) : null}
+              </div>
+              <input
+                type="password"
+                required
+                minLength={mode === "reset" ? 6 : 4}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full rounded-xl border border-hairline bg-obsidian px-3 py-2 text-sm text-ink outline-none focus:border-telemetry"
+              />
+            </div>
+          ) : null}
+
+          {mode === "reset" ? (
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-ink-muted">
+                Confirmer le mot de passe
+              </label>
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full rounded-xl border border-hairline bg-obsidian px-3 py-2 text-sm text-ink outline-none focus:border-telemetry"
+              />
+            </div>
+          ) : null}
 
           <button
             type="submit"
@@ -232,6 +328,16 @@ export default function LoginPage() {
                 <span>Se connecter</span>
                 <ArrowRight className="h-4 w-4" />
               </>
+            ) : mode === "forgot" ? (
+              <>
+                <Mail className="h-4 w-4" />
+                <span>Envoyer le lien de réinitialisation</span>
+              </>
+            ) : mode === "reset" ? (
+              <>
+                <KeyRound className="h-4 w-4" />
+                <span>Enregistrer le nouveau mot de passe</span>
+              </>
             ) : (
               <>
                 <UserPlus className="h-4 w-4" />
@@ -239,6 +345,20 @@ export default function LoginPage() {
               </>
             )}
           </button>
+
+          {mode === "forgot" ? (
+            <button
+              type="button"
+              onClick={() => {
+                setMode("signin");
+                setError(null);
+                setNotice(null);
+              }}
+              className="w-full text-center text-xs font-semibold text-ink-muted hover:text-ink"
+            >
+              ← Retour à la connexion
+            </button>
+          ) : null}
         </form>
 
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-4">
